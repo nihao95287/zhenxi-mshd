@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import * as ec from "echarts";
-const props = defineProps(["events", "dark", "selected", "large"]);
+const props = defineProps(["events", "dark", "selected", "records"]);
 const emit = defineEmits(["select"]);
 const el = ref();
 let chart, observer;
@@ -18,6 +18,26 @@ function paint() {
         color: a.mag >= 6 ? "#fa6347" : a.mag >= 4 ? "#f9a329" : "#0bb99a",
       },
     }));
+  const provinces = ec.getMap("cn").geoJSON.features.map((f) => {
+    const count = props.records.filter((r) =>
+      r.region.startsWith(String(f.properties.adcode).slice(0, 2)),
+    ).length;
+    return {
+      name: f.properties.name,
+      value: count,
+      itemStyle: count
+        ? {
+            areaColor: d
+              ? count > 10
+                ? "#137c89"
+                : "#15596a"
+              : count > 10
+                ? "#61bfac"
+                : "#9bd7c8",
+          }
+        : {},
+    };
+  });
   const points = {
     coordinateSystem: "geo",
     data,
@@ -29,10 +49,16 @@ function paint() {
       trigger: "item",
       renderMode: "richText",
       formatter: (p) =>
-        p.data?.id ? p.name + "   M " + p.value[2].toFixed(1) : p.name,
+        p.data?.id
+          ? p.name + "   M " + p.value[2].toFixed(1)
+          : p.name +
+            " · " +
+            (provinces.find((v) => v.name === p.name)?.value || 0) +
+            " 条",
     },
     geo: {
       map: "cn",
+      regions: provinces,
       roam: true,
       scaleLimit: { min: 0.7, max: 20 },
       layoutCenter: ["50%", "51%"],
@@ -48,7 +74,7 @@ function paint() {
       },
       label: {
         show: true,
-        fontSize: props.large ? 12 : 10,
+        fontSize: 10,
         color: d ? "#82b5be" : "#628a85",
         formatter: (p) =>
           /北京|天津|上海|香港|澳门|海南|河北|宁夏/.test(p.name)
@@ -109,12 +135,23 @@ onMounted(async () => {
   chart = ec.init(el.value);
   chart.on("click", (p) => {
     if (p.data?.id) emit("select", p.data.id);
+    else {
+      const f = ec
+        .getMap("cn")
+        .geoJSON.features.find((f) => f.properties.name === p.name);
+      const a = props.events.find((a) =>
+        a.region.startsWith(String(f?.properties.adcode).slice(0, 2)),
+      );
+      if (a) emit("select", a.id);
+    }
   });
   observer = new ResizeObserver(() => chart.resize());
   observer.observe(el.value);
   paint();
 });
-watch(() => [props.events, props.selected, props.dark], paint, { deep: true });
+watch(() => [props.events, props.selected, props.dark, props.records], paint, {
+  deep: true,
+});
 onUnmounted(() => {
   observer?.disconnect();
   chart?.dispose();

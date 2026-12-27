@@ -22,8 +22,8 @@ class Reports {
   List<Map<String, Object>> list(Map<String, String> filters, boolean all) {
     StringBuilder sql = new StringBuilder(
       """
-      select r.id,r.code,r.value,r.stamp,r.archive,if(r.file is null,0,1) as media,r.demo,d.name
-      from reports r join region d on d.id=left(r.code,12) where 1=1
+      select r.id,r.code,r.value,r.stamp,r.archive,if(r.file is null,0,1) as media,r.demo,d.name,l.lon as siteLon,l.lat as siteLat
+      from reports r join region d on d.id=left(r.code,12) left join report_location l on l.report_id=r.id where 1=1
       """
     );
     List<Object> args = new ArrayList<>();
@@ -61,7 +61,7 @@ class Reports {
 
   List<Map<String, Object>> events() {
     var rows = db.queryForList(
-      "select e.*,d.name from events e join region d on d.id=left(e.id,12) order by substr(e.id,13) desc"
+      "select e.*,d.name,c.lon as countyLon,c.lat as countyLat,a.label as county from events e join region d on d.id=left(e.id,12) join admin_area a on a.code=left(e.id,6) left join county_center c on c.code=a.code and c.label=a.label order by substr(e.id,13) desc"
     );
     rows.forEach(row ->
       row.putAll(

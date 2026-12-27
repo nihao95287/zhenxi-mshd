@@ -36,6 +36,9 @@ import {
   carriers,
   example,
 } from "./codec.mjs";
+import Atlas from "./Atlas.vue";
+import AreaPicker from "./AreaPicker.vue";
+const mapFocus = ref(null);
 import GeoMap from "./Map.vue";
 import Chart from "./Chart.vue";
 const nav = [
@@ -73,9 +76,6 @@ const page = ref(+location.hash.slice(1) || 0),
   filter = ref(""),
   carrier = ref(""),
   limit = ref(1),
-  min = ref(0),
-  step = ref(0),
-  playing = ref(false),
   regionQuery = ref(""),
   regions = ref([]),
   code = ref(example),
@@ -141,15 +141,6 @@ const shown = computed(() =>
       a.name.includes(search.value),
   ),
 );
-const mapEvents = computed(() =>
-  events.value.filter(
-    (a, i) =>
-      (!step.value || i >= events.value.length - step.value) &&
-      (!min.value || a.mag >= min.value) &&
-      (!group.value ||
-        active.value.some((b) => b.group === group.value && b.event === a.id)),
-  ),
-);
 const mode = ref(false);
 const breakdown = computed(() =>
   mode.value
@@ -200,7 +191,7 @@ const cards = computed(() => {
   }));
 });
 const stamp = (t) => new Date(t).toLocaleString("zh-CN", { hour12: false });
-let timeout, timer, poll, playtimer;
+let timeout, timer, poll;
 function toast(t) {
   msg.value = t;
   clearTimeout(timeout);
@@ -232,8 +223,7 @@ function go(i) {
   menu.value = false;
   modal.value = "";
   search.value = group.value = filter.value = carrier.value = "";
-  playing.value = false;
-  step.value = min.value = 0;
+  if (i !== 1) mapFocus.value = null;
   days.value = state.value.days;
   window.scrollTo(0, 0);
 }
@@ -246,18 +236,8 @@ onMounted(async () => {
   await inspect();
   timer = setInterval(() => (now.value = Date.now()), 1000);
   poll = setInterval(load, 15000);
-  playtimer = setInterval(() => {
-    if (playing.value) {
-      step.value++;
-      if (step.value >= events.value.length) playing.value = false;
-    }
-  }, 1500);
 });
-onUnmounted(() => [timer, poll, playtimer].forEach(clearInterval));
-watch(mapEvents, (list) => {
-  if (page.value === 1 && !list.some((a) => a.id === selected.value))
-    selected.value = list[0]?.id || "";
-});
+onUnmounted(() => [timer, poll].forEach(clearInterval));
 watch([group, search, filter, carrier], () => (limit.value = 1));
 watch(
   () => part.value.g,
@@ -278,7 +258,7 @@ function auth() {
 }
 function pick(id) {
   selected.value = id;
-  if (page.value === 0) go(1);
+  if (page.value === 0 || page.value === 2) go(1);
 }
 function related(id) {
   go(4);
@@ -319,6 +299,12 @@ async function send() {
       ...a,
       id: a.region + a.time.replace(/\D/g, "").padEnd(14, "0"),
     });
+  if (modal.value === "现场定位")
+    return change(
+      "records/" + a.id + "/location",
+      { lon: a.siteLon, lat: a.siteLat },
+      "PUT",
+    );
   if (modal.value === "录入灾情") return change("records", a);
   if (modal.value === "修改数据")
     return change("records/" + a.id, { value: a.value }, "PATCH");
@@ -404,7 +390,7 @@ function full() {
             {{ stamp(now) }} <button @click="full"><Maximize /></button>
           </div>
         </div>
-        <div v-else class="heading">
+        <div v-else-if="page !== 1" class="heading">
           <div>
             <h1>{{ nav[page] }}</h1>
             <small v-if="!page"
@@ -420,7 +406,6 @@ function full() {
           <button class="primary" v-if="page === 3" @click="editEvent()">
             <Plus />新增事件
           </button>
-          <button v-if="page === 1" @click="go(2)"><Monitor />指挥大屏</button>
         </div>
         <template v-if="page === 0 || page === 2">
           <div v-if="page === 2" class="note">
@@ -456,6 +441,7 @@ function full() {
               </h3>
               <GeoMap
                 :dark="page === 2"
+                :records="active"
                 :events="events"
                 :selected="selected"
                 @select="pick"
@@ -475,8 +461,7 @@ function full() {
               <div class="ring">
                 <Chart :values="breakdown" :donut="true" :dark="page === 2" />
                 <div>
-                  <strong>{{ active.length }}</strong
-                  ><small>灾情总数</small>
+                  <strong>{{ active.length }}</strong><small>灾情总数</small>
                 </div>
               </div>
               <div
@@ -540,7 +525,14 @@ function full() {
             </section>
             <section>
               <h3><MapPinned />地区上报排行</h3>
-              <div v-for="([k, v], i) in areas" class="rank">
+              <button
+                v-for="([k, v], i) in areas"
+                class="rank"
+                style="border: 0; width: 100%; padding: 0"
+                @click="
+                  pick(active.find((a) => a.name.split(' ')[0] === k).event)
+                "
+              >
                 <b>0{{ i + 1 }}</b
                 >{{ k
                 }}<span
@@ -548,91 +540,25 @@ function full() {
                     :style="{ width: (v / areas[0][1]) * 100 + '%' }"
                   ></div></span
                 >{{ v }} 条
-              </div>
-            </section>
-          </div>
-        </template>
-        <template v-if="page === 1">
-          <div class="tools">
-            <select v-model="group">
-              <option value="">全部灾情图层</option>
-              <option v-for="v in groups">{{ v }}</option></select
-            ><select v-model="min">
-              <option :value="0">全部震级</option>
-              <option v-for="m in [3, 4, 5, 6, 7]" :value="m">
-                M ≥ {{ m }}
-              </option>
-            </select>
-            <select v-model="selected">
-              <option v-for="a in mapEvents" :value="a.id">
-                {{ a.title }} {{ a.lon == null ? "· 待定位" : "" }}
-              </option>
-            </select>
-          </div>
-          <div class="grid big">
-            <section class="mapbox">
-              <GeoMap
-                :events="mapEvents"
-                :selected="selected"
-                large
-                @select="pick"
-              />
-            </section>
-            <section v-if="current && mapEvents.length">
-              <h3>事件详情</h3>
-              <h2>{{ current.title }}</h2>
-              <p>{{ current.name }}</p>
-              <p>{{ current.date }}</p>
-              <div class="pair">
-                <span
-                  >震级 <b>{{ current.mag ?? "—" }}</b></span
-                ><span
-                  >深度 <b>{{ current.depth ?? "—" }} km</b></span
-                >
-              </div>
-              <p>
-                {{
-                  current.lon == null
-                    ? "待定位，请编辑事件补充坐标"
-                    : current.lon + "° E / " + current.lat + "° N"
-                }}
-              </p>
-              <button @click="editEvent(current)">编辑事件</button>
-              <h3>关联灾情</h3>
-              <div class="dist" v-for="g in groups">
-                {{ g
-                }}<b class="right"
-                  >{{
-                    active.filter((a) => a.group === g && a.event === selected)
-                      .length
-                  }}
-                  条</b
-                >
-              </div>
-              <button class="primary" @click="related(selected)">
-                查看全部关联记录
               </button>
             </section>
-            <section v-else>无匹配事件</section>
           </div>
-          <section class="tools">
-            <button
-              @click="
-                playing = !playing;
-                if (step >= events.length) step = 0;
-              "
-            >
-              {{ playing ? "暂停" : "播放时间轴" }}</button
-            ><input
-              type="range"
-              v-model.number="step"
-              min="0"
-              :max="events.length"
-              style="flex: 1"
-            />{{ step ? events[events.length - step]?.date : "全部时间" }} ·
-            {{ mapEvents.length }} 起
-          </section>
         </template>
+        <Atlas
+          v-if="page === 1 && state.user.name"
+          :events="events"
+          :records="active"
+          :selected="selected"
+          :now="now"
+          :focus="mapFocus"
+          @select="pick"
+          @back="go(0)"
+          @screen="go(2)"
+          @edit="editEvent"
+          @related="related"
+          @record="open('灾情详情', $event)"
+          @full="full"
+        />
         <template v-if="page === 3">
           <div class="tools">
             <input v-model="search" placeholder="搜索事件、地点或编码" />
@@ -801,8 +727,7 @@ function full() {
                       result.code[29],
                       result.code.slice(30),
                     ][i]
-                  }}</b
-                  >{{ k }}
+                  }}</b>{{ k }}
                 </div>
               </div>
               <p>{{ result.name }} · {{ result.date }}</p>
@@ -824,6 +749,7 @@ function full() {
           </section>
           <section>
             <h3>生成编码</h3>
+            <AreaPicker v-model="part.region" />
             <div class="tools">
               <input
                 v-model="regionQuery"
@@ -874,8 +800,7 @@ function full() {
               >
             </div>
             <div class="tools">
-              <code>{{ generated }}</code
-              ><button
+              <code>{{ generated }}</code><button
                 class="primary"
                 @click="
                   code = generated;
@@ -1016,6 +941,28 @@ function full() {
           <p>{{ form.source }} / {{ form.carrier }}</p>
           <p>{{ form.group }} · {{ form.category }} · {{ form.indicator }}</p>
           <h3>{{ form.value }}</h3>
+          <p>
+            {{
+              form.siteLat != null
+                ? "现场坐标 " + form.siteLon + "° E / " + form.siteLat + "° N"
+                : "未标注现场坐标，地图仅展示关联事件"
+            }}
+          </p>
+          <div class="tools">
+            <button
+              v-if="page !== 1 && !form.archive"
+              @click="
+                selected = form.event;
+                mapFocus = form.id;
+                go(1);
+              "
+            >
+              地图定位
+            </button>
+            <button v-if="user.role !== '只读'" @click="open('现场定位', form)">
+              标注现场
+            </button>
+          </div>
           <template v-if="form.media"
             ><img
               v-if="form.carrier === '图像'"
@@ -1076,7 +1023,8 @@ function full() {
             <p v-else>本地教学账号　admin / Zhenxi2026</p></template
           >
           <template v-if="modal === '地震事件'"
-            ><label>事件名称<input required v-model="form.title" /></label>
+            ><label>事件名称<input required v-model="form.title" /></label
+            ><AreaPicker v-if="!form.id" v-model="form.region" />
             <div class="tools" v-if="!form.id">
               <input
                 v-model="regionQuery"
@@ -1121,6 +1069,42 @@ function full() {
                   v-model.number="form[k]"
               /></label></div
           ></template>
+          <template v-if="modal === '现场定位'">
+            <p>
+              请填写上报地点的 WGS84
+              经纬度。此位置独立于震中，保存后用于现场图层与热力统计。
+            </p>
+            <label
+              >现场经度<input
+                required
+                type="number"
+                min="-180"
+                max="180"
+                step="any"
+                v-model.number="form.siteLon" /></label
+            ><label
+              >现场纬度<input
+                required
+                type="number"
+                min="-90"
+                max="90"
+                step="any"
+                v-model.number="form.siteLat"
+            /></label>
+            <button
+              type="button"
+              v-if="form.siteLat != null"
+              @click="
+                change(
+                  'records/' + form.id + '/location',
+                  { clear: true },
+                  'PUT',
+                )
+              "
+            >
+              清除现场坐标
+            </button>
+          </template>
           <template v-if="modal === '录入灾情'"
             ><label
               >36 位文字灾情编码<input

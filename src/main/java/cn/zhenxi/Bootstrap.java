@@ -22,31 +22,7 @@ class Bootstrap {
     ObjectMapper mapper,
     @Value("${zx.snapshot}") Resource snapshot
   ) throws IOException {
-    if (db.queryForObject("select count(*) from region", Integer.class) == 0) {
-      try (
-        var in = new BufferedReader(
-          new InputStreamReader(
-            new GZIPInputStream(
-              new ClassPathResource("regions.tsv.gz").getInputStream()
-            ),
-            StandardCharsets.UTF_8
-          )
-        )
-      ) {
-        tx.executeWithoutResult(status -> {
-          List<Object[]> batch = new ArrayList<>();
-          in
-            .lines()
-            .forEach(line -> {
-              batch.add(
-                new Object[] { line.substring(0, 12), line.substring(13) }
-              );
-              if (batch.size() == 3000) flush(db, batch);
-            });
-          if (!batch.isEmpty()) flush(db, batch);
-        });
-      }
-    }
+    Areas.initialize(db, tx);
     if (
       db.queryForObject("select count(*) from settings", Integer.class) > 0
     ) return;
@@ -122,10 +98,5 @@ class Bootstrap {
 
   private static Double number(JsonNode row, String key) {
     return row.get(key).isNull() ? null : row.get(key).asDouble();
-  }
-
-  private static void flush(JdbcTemplate db, List<Object[]> batch) {
-    db.batchUpdate("insert into region(id,name) values(?,?)", batch);
-    batch.clear();
   }
 }

@@ -1,10 +1,5 @@
-const { DatabaseSync } = require("node:sqlite"),
-  { CFB } = require("xlsx");
-const db = new DatabaseSync("regions.db");
-db.exec(
-  "CREATE TABLE IF NOT EXISTS region(id TEXT PRIMARY KEY,name TEXT);BEGIN;DELETE FROM region",
-);
-const insert = db.prepare("INSERT OR REPLACE INTO region VALUES(?,?)");
+const { CFB } = require("xlsx");
+const regions = new Map();
 const b = CFB.find(
   CFB.read("region_code(1).xls", { type: "file" }),
   "Workbook",
@@ -51,12 +46,24 @@ for (let i = 0; i < b.length - 4;) {
     if (!col) row = [];
     row[col] = strings[b.readUInt32LE(p + 6)];
     if (col === 5 && /^\d{12}$/.test(row[0]))
-      insert.run(row[0], row.slice(1).join(" "));
+      regions.set(row[0], row.slice(1, 6));
   }
 }
-console.log(
-  db.prepare("select count(*) n from region").get(),
-  db.prepare("select * from region where id='632626200206'").get(),
+
+const rows = [...regions.keys()].sort().map((id) => {
+  const fields = regions.get(id);
+  if (
+    fields.length !== 5 ||
+    Array.from(fields).some((f) => !f || /[\t\r\n]/.test(f))
+  )
+    throw Error("Invalid region " + id);
+  return [id, ...fields].join("\t");
+});
+if (rows.length !== 589096)
+  throw Error("Unexpected region count " + rows.length);
+const data = rows.join("\n") + "\n";
+require("fs").writeFileSync(
+  "src/main/resources/regions.tsv.gz",
+  require("zlib").gzipSync(data),
 );
-db.exec("COMMIT");
-db.close();
+console.log(rows.length, regions.get("632626200206"));

@@ -34,6 +34,31 @@ try {
     code.replace("1010302001", "9990302001"),
   ])
     await api("decode", { code: bad }, 400);
+
+  const path = await api("areas/" + decoded.region);
+  assert.deepEqual(
+    path.map((a) => a.label),
+    ["青海省", "果洛藏族自治州", "玛多县", "黄河乡", "果洛新村"],
+  );
+  let parent = "";
+  for (const a of path) {
+    const siblings = await api("areas?parent=" + parent);
+    if (!parent) {
+      assert.equal(siblings.length, 29);
+      assert.equal(
+        siblings.reduce((sum, item) => sum + item.villages, 0),
+        589096,
+      );
+    }
+    const match = siblings.find((v) => v.code === a.code);
+    assert.equal(match.label, a.label);
+    if (a.tier === 3) assert(Math.abs(match.lon - 98.2) < 0.1);
+    if (a.tier > 3) assert.equal(match.lon, null);
+    parent = a.code;
+  }
+  await api("areas?parent=63262", undefined, 400);
+  await api("records/1/location", { lon: 98, lat: 34 }, 403, "PUT");
+
   const data = { code, value: "88 平方米" };
   await api("records", data, 403);
   token = (await api("login", { name: "admin", password: "Zhenxi2026" })).token;
@@ -69,6 +94,21 @@ try {
   );
   assert.equal(rows.length, 2);
   const url = "records/" + rows[0].id;
+
+  await api(url + "/location", { lon: 195, lat: 33 }, 400, "PUT");
+  await api(url + "/location", { lon: 98.43, lat: 34.65 }, 200, "PUT");
+  const pinned = (await api("records?code=" + code)).find(
+    (a) => a.id === rows[0].id,
+  );
+  assert.equal(pinned.siteLat, 34.65);
+  assert.equal(pinned.siteLon, 98.43);
+  await api(url + "/location", { clear: true }, 200, "PUT");
+  assert.equal(
+    (await api("records?code=" + code)).find((a) => a.id === rows[0].id)
+      .siteLat,
+    null,
+  );
+
   await api(url, { value: "12 平方米" }, 200, "PATCH");
   await api(url, { archive: 1 }, 200, "PATCH");
   await api(url, { archive: 0 }, 200, "PATCH");
