@@ -95,6 +95,35 @@ try {
       await click("全部");
     }
 
+    if (n === 7) {
+      const box = p.getByRole("searchbox");
+      const results = p.locator("tbody tr");
+      assert.equal(await results.count(), 6);
+      await box.fill("四川");
+      assert.equal(await results.count(), 2);
+      await box.fill("不存在的地区");
+      await p.getByText("未找到匹配的归档记录").waitFor();
+      await p.screenshot({ path: ".test-ui/archives-no-result.png" });
+      await click("清除筛选");
+      assert.equal(await results.count(), 6);
+      await box.fill("腾冲");
+      await click("在灾情管理中搜索");
+      assert.equal(await box.inputValue(), "腾冲");
+      assert((await results.count()) > 0);
+      await click("归档管理");
+      // Restore only the six demo records in the isolated zxui test database.
+      for (let remaining = 6; remaining > 0; remaining--) {
+        await click("恢复");
+        await p.waitForFunction(
+          (count) => document.querySelectorAll("tbody tr").length === count,
+          remaining - 1,
+        );
+      }
+      await p.getByText("暂无归档数据", { exact: true }).waitFor();
+      await p.screenshot({ path: ".test-ui/archives-empty.png" });
+      await click("前往灾情管理");
+      await click("归档管理");
+    }
     if (n === 2) await p.screenshot({ path: ".test-ui/screen.png" });
     console.log(n, await p.locator("h1").innerText());
   }

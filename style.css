@@ -786,3 +786,71 @@ textarea {
     overflow: auto;
   }
 }
+.archive-policy,
+.archive-empty {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.archive-policy {
+  flex-wrap: wrap;
+  background: #f3f9f8;
+  border: 1px solid #deefea;
+  padding: 14px 18px;
+  border-radius: 10px;
+}
+.archive-policy > svg,
+.archive-empty > svg {
+  width: 40px;
+  height: 40px;
+  color: var(--accent);
+  padding: 9px;
+  background: #dff3ed;
+  border-radius: 12px;
+}
+.archive-policy b {
+  display: block;
+  margin-bottom: 3px;
+}
+.archive-policy label {
+  margin-left: auto;
+  flex-direction: row;
+  align-items: center;
+}
+.archive-policy input {
+  width: 88px;
+}
+.archive-empty {
+  flex-direction: column;
+  padding: 62px 12px;
+  text-align: center;
+  gap: 10px;
+}
+.archive-empty > svg {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  padding: 16px;
+  margin-bottom: 5px;
+}
+.archive-empty h3,
+.archive-empty p {
+  margin: 0;
+  max-width: 100%;
+}
+.archive-empty p {
+  margin-bottom: 12px;
+}
+.archive-empty .flex {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+@media (max-width: 700px) {
+  .archive-policy label {
+    margin-left: 0;
+  }
+  .archive-policy {
+    padding: 12px;
+    gap: 9px;
+  }
+}

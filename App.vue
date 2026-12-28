@@ -120,6 +120,21 @@ const events = computed(() => state.value.events),
 const current = computed(() =>
   events.value.find((a) => a.id === selected.value),
 );
+const archiveTotal = computed(
+  () => state.value.records.filter((a) => a.archive === 1).length,
+);
+const filtering = computed(() =>
+  Boolean(search.value.trim() || filter.value || group.value || carrier.value),
+);
+function clearFilters() {
+  search.value = filter.value = group.value = carrier.value = "";
+  limit.value = 1;
+}
+function showActive() {
+  const query = search.value.trim();
+  go(4);
+  search.value = query;
+}
 const rows = computed(() =>
   state.value.records.filter(
     (a) =>
@@ -127,10 +142,10 @@ const rows = computed(() =>
       (!filter.value || a.event === filter.value) &&
       (!group.value || a.group === group.value) &&
       (!carrier.value || a.carrier === carrier.value) &&
-      (!search.value ||
-        [a.name, a.code, a.category, a.source, a.value, a.indicator]
+      (!search.value.trim() ||
+        [a.name, a.code, a.group, a.category, a.source, a.value, a.indicator]
           .join(" ")
-          .includes(search.value)),
+          .includes(search.value.trim())),
   ),
 );
 const shown = computed(() =>
@@ -222,7 +237,7 @@ function go(i) {
   page.value = i;
   menu.value = false;
   modal.value = "";
-  search.value = group.value = filter.value = carrier.value = "";
+  clearFilters();
   if (i !== 1) mapFocus.value = null;
   days.value = state.value.days;
   window.scrollTo(0, 0);
@@ -238,6 +253,12 @@ onMounted(async () => {
   poll = setInterval(load, 15000);
 });
 onUnmounted(() => [timer, poll].forEach(clearInterval));
+watch(
+  () => rows.value.length,
+  (n) => {
+    limit.value = Math.min(limit.value, Math.max(1, Math.ceil(n / 12)));
+  },
+);
 watch([group, search, filter, carrier], () => (limit.value = 1));
 watch(
   () => part.value.g,
@@ -271,7 +292,15 @@ async function change(path, body, method) {
   toast("操作成功");
 }
 async function remove(path) {
-  if (confirm("确认永久删除？该操作不可撤销。"))
+  if (
+    confirm(
+      path === "purge"
+        ? "确认永久删除全部 " +
+            archiveTotal.value +
+            " 条归档记录（含筛选外的记录）？该操作不可撤销。"
+        : "确认永久删除？该操作不可撤销。",
+    )
+  )
     await change(path, undefined, "DELETE");
 }
 async function inspect() {
@@ -600,20 +629,40 @@ function full() {
           <p v-if="!shown.length">暂无匹配事件</p></template
         >
         <section v-if="page === 4 || page === 7">
-          <div class="tools" v-if="page === 7">
-            按入库时间保留
-            <input type="number" min="1" style="width: 95px" v-model="days" />
-            天，超期自动归档
-            <button v-if="admin" @click="change('policy', { days })">
-              保存并执行</button
-            ><button class="danger" v-if="admin" @click="remove('purge')">
-              清空归档
-            </button>
+          <div class="archive-policy" v-if="page === 7">
+            <Archive />
+            <div>
+              <b>已归档 {{ archiveTotal }} 条</b>
+              <small
+                >入库满
+                {{ state.days }} 天自动归档，也可在灾情管理中手动归档。</small
+              >
+            </div>
+            <template v-if="admin">
+              <label
+                >保留天数<input
+                  aria-label="保留天数"
+                  type="number"
+                  min="1"
+                  max="36500"
+                  v-model.number="days"
+              /></label>
+              <button @click="change('policy', { days })">保存并执行</button>
+              <button
+                class="danger"
+                :disabled="!archiveTotal"
+                @click="remove('purge')"
+              >
+                清空全部归档
+              </button>
+            </template>
           </div>
-          <div class="tools">
+          <div v-if="page === 4 || archiveTotal" class="tools">
             <input
               placeholder="搜索地区、编码、指标或来源"
               v-model="search"
+              type="search"
+              aria-label="搜索地区、编码、指标或来源"
             /><select v-model="filter">
               <option value="">全部事件</option>
               <option v-for="a in events" :value="a.id">
@@ -625,15 +674,54 @@ function full() {
             ><select v-model="carrier">
               <option value="">所有载体</option>
               <option v-for="v in carriers">{{ v }}</option></select
+            ><button
+              v-if="page === 7 && filtering && rows.length"
+              class="link"
+              @click="clearFilters"
+            >
+              清除筛选</button
             ><a v-if="page === 4" :href="'/api/export?event=' + filter"
               ><Download />导出{{ filter ? "该事件" : "全部" }}数据</a
             >
           </div>
-          <div class="scroll">
+          <div
+            v-if="page === 7 && !rows.length"
+            class="archive-empty"
+            role="status"
+          >
+            <template v-if="!state.user.name">正在加载归档…</template>
+            <template v-else-if="!archiveTotal">
+              <Archive />
+              <h3>暂无归档数据</h3>
+              <p>自动归档或手动归档的灾情记录会显示在这里。</p>
+              <button class="primary" @click="go(4)">前往灾情管理</button>
+            </template>
+            <template v-else>
+              <Search />
+              <h3>未找到匹配的归档记录</h3>
+              <p>
+                {{
+                  search.trim()
+                    ? "没有符合“" +
+                      search.trim() +
+                      "”的记录，请检查关键词或调整筛选条件。"
+                    : "请尝试其他事件、类别或载体。"
+                }}
+              </p>
+              <div class="flex">
+                <button class="primary" @click="clearFilters">清除筛选</button
+                ><button v-if="search.trim()" @click="showActive">
+                  在灾情管理中搜索
+                </button>
+              </div>
+            </template>
+          </div>
+          <div v-else class="scroll">
             <table>
               <thead>
                 <tr>
                   <th>地区 / 地震时间</th>
+                  <th v-if="page === 7">入库日期</th>
                   <th>灾情类别</th>
                   <th>指标</th>
                   <th>数据</th>
@@ -651,6 +739,9 @@ function full() {
                     <small v-if="a.demo">演示</small><br /><small>{{
                       a.date
                     }}</small>
+                  </td>
+                  <td v-if="page === 7">
+                    {{ new Date(a.stamp).toLocaleDateString("zh-CN") }}
                   </td>
                   <td>{{ a.category }}</td>
                   <td>{{ a.indicator }}</td>
@@ -676,7 +767,7 @@ function full() {
               </tbody>
             </table>
           </div>
-          <div class="tools">
+          <div class="tools" v-if="page === 4 || rows.length">
             共 {{ rows.length }} 条<button
               :disabled="limit <= 1"
               @click="limit--"
